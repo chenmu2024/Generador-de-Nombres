@@ -59,6 +59,34 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           node scripts/lighthouse-lab.mjs
 
+      - name: Shared static SEO evidence (advisory)
+        continue-on-error: true
+        run: |
+          python3 tools/seo_audit.py --site-dir dist --route-layout flat-html --base-url https://generadordenombres.net --output qa-seo/seo-static.json --fail-on never
+          if [ -f tests/seo-baseline.static.json ]; then
+            python3 tools/seo_drift.py --baseline tests/seo-baseline.static.json --current qa-seo/seo-static.json --output qa-seo/seo-drift.json || echo '::warning::SEO drift comparison unavailable'
+          else
+            echo 'SEO drift NOT_RUN: no reviewed baseline'
+          fi
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("qa-seo/seo-static.json").read_text(encoding="utf-8"))
+          raw = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
+          for i in range(0, len(raw), 1200):
+              print("SEO_EVIDENCE_CHUNK:%06d:%s" % (i//1200, raw[i:i+1200]))
+          print("SEO_EVIDENCE_END:%d" % ((len(raw)+1199)//1200))
+          PY
+      - name: Retain shared static evidence
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-static-seo-evidence
+          path: qa-seo/
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Upload SEO/GEO release evidence
         if: always()
         uses: actions/upload-artifact@v4
